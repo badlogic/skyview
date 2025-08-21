@@ -166,7 +166,7 @@ export async function collectFullThread(postUri: string) {
 
 export async function loadThread(url: string, viewType: ViewType): Promise<{ thread: BskyThreadPost; originalUri: string | undefined } | string> {
     try {
-        const tokens = url.replace("https://", "").split("/");
+        const tokens = new URL(url).pathname.split("/");
         const actor = tokens[2];
         let rkey = tokens[4];
         if (!actor || !rkey) {
