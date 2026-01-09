@@ -1,0 +1,7 @@
+services:
+    skyview:
+        container_name: skyview
+        build: .
+        ports:
+            - "8080:3333"
+        env_file: .env
