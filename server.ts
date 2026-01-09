@@ -39,6 +39,30 @@ console.log(`BlueSky account: ${blueskyAccount}`);
 console.log(`BlueSky key: ${blueskyKey}`);
 console.log(`MediaMask key: ${mediaMaskKey}`);
 
+const escape = (str: string | undefined | null): string => {
+    if (!str) return "";
+    return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+};
+
+function sanitizeUrl(str: string | undefined | null): string {
+    if (!str) return "";
+    const escaped = escape(str);
+
+    try {
+        const parsed = new URL(str);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+            return escaped;
+        }
+    } catch (e) {
+    }
+    return "";
+}
+
 (async () => {
     BskyBot.setOwner({ handle: blueskyAccount, contact: "badlogicgames@gmail.com" });
     const bot = new BskyBot({ handle: blueskyAccount, replyToNonFollowers: true });
@@ -54,8 +78,7 @@ console.log(`MediaMask key: ${mediaMaskKey}`);
                 if (text.includes("embed")) viewType = "embed";
                 console.log(`mentioned by @${post.author.handle}: ${post.text}`);
                 await bot.reply(
-                    `sure, here you go: \nhttps://skyview.social/?url=https://bsky.app/profile/${post.author.did}/post/${
-                        post.uri.replace("at://", "").split("/")[2]
+                    `sure, here you go: \nhttps://skyview.social/?url=https://bsky.app/profile/${post.author.did}/post/${post.uri.replace("at://", "").split("/")[2]
                     }&viewtype=${viewType}`,
                     post
                 );
@@ -90,24 +113,25 @@ console.log(`MediaMask key: ${mediaMaskKey}`);
                 try {
                     const result = await loadThread(url, viewType);
                     if (typeof result != "string") {
-                        const name = result.thread.post.author.displayName ?? result.thread.post.author.handle;
-                        const title = `A BlueSky ${viewType == "embed" ? "post" : "thread"} by ${name} on Skyview`;
-                        const text = result.thread.post.record.text;
-                        const url = "https://skyview.social" + originalUrl;
-                        const avatar = result.thread.post.author.avatar;
+                        const name = escape(result.thread.post.author.displayName ?? result.thread.post.author.handle)
+                        const title = escape(`A BlueSky ${viewType == "embed" ? "post" : "thread"} by ${name} on Skyview`)
+                        const text = escape(result.thread.post.record.text);
+                        const url = sanitizeUrl("https://skyview.social" + originalUrl)
+                        const avatar = sanitizeUrl(result.thread.post.author.avatar);
                         let twitterAvatar: string | undefined = undefined;
                         try {
                             twitterAvatar = avatar
                                 ? await mediaMask.createSignedUrl("e5ed7a04-9252-4fa2-92e3-200d7dbfa3a0", {
-                                      title: title,
-                                      description: text,
-                                      image: avatar,
-                                      url: url,
-                                  })
+                                    title: title,
+                                    description: text,
+                                    image: avatar,
+                                    url: url,
+                                })
                                 : undefined;
                         } catch (e) {
                             console.error("Couldn't create twitter card image", (e as any).message);
                         }
+
                         meta = `
                             <title>${title}</title>
                             <meta name="description" content="${text}">
