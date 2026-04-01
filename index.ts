@@ -202,7 +202,7 @@ const contentLoader = html`<div class="flex space-x-4 animate-pulse w-[80%] max-
 import sunIconSvg from "remixicon/icons/Weather/sun-line.svg";
 // @ts-ignore
 import moonIconSvg from "remixicon/icons/Weather/moon-line.svg";
-import { BskyAuthor, BskyExternalCard, BskyImage, BskyRecord, BskyThreadPost, ViewType, loadThread, processText } from "./bsky";
+import { BskyAuthor, BskyExternalCard, BskyImage, BskyRecord, BskyThreadPost, ViewType, loadThread, applyViewType, processText } from "./bsky";
 
 function icon(svg: string) {
     return html`<i class="flex w-[1.2m] h-[1.2em] border-white fill-primary">${unsafeHTML(svg)}</i>`;
@@ -259,6 +259,7 @@ class App extends LitElement {
     @state()
     error?: string;
 
+    @state()
     url: string | null = null;
 
     @state()
@@ -266,6 +267,7 @@ class App extends LitElement {
 
     @state()
     thread?: BskyThreadPost;
+    threadTree?: BskyThreadPost;
     originalUri?: string;
 
     @state()
@@ -274,24 +276,43 @@ class App extends LitElement {
     @state()
     copiedCode = false;
 
+    @state()
     viewType: ViewType = "tree";
 
     @property()
     embed = false;
 
+    @property()
+    local = false;
+
     constructor() {
         super();
-        this.url = new URL(location.href).searchParams.get("url");
-        this.viewType = new URL(location.href).searchParams.get("viewtype") as ViewType;
+        this.decodeURL();
+    }
+
+    protected decodeURL(): void {
+        let searchParams = this.local
+            ? new URLSearchParams(location.hash.substring(1))
+            : new URL(location.href).searchParams;
+        this.url = searchParams.get("url");
+        this.viewType = searchParams.get("viewtype") as ViewType;
         if (!this.viewType) this.viewType = "tree";
     }
 
-    firstUpdate = true;
-    protected willUpdate(_changedProperties: PropertyValueMap<any> | Map<PropertyKey, unknown>): void {
-        if (this.firstUpdate) {
-            if (this.embed) this.viewType = "embed";
+    protected willUpdate(changedProperties: PropertyValueMap<any> | Map<PropertyKey, unknown>): void {
+        if (changedProperties.has("local") && this.local) {
+            addEventListener("hashchange", (_event) => { this.decodeURL() });
+            this.decodeURL();
+        }
+        if (this.embed) this.viewType = "embed";
+        if (changedProperties.has("url")) {
+            this.error = undefined;
+            this.thread = undefined;
+            this.threadTree = undefined;
             if (this.url) this.load();
-            this.firstUpdate = false;
+        }
+        if (changedProperties.has("viewType") && this.threadTree) {
+            this.thread = applyViewType(this.threadTree, this.viewType);
         }
     }
 
@@ -308,11 +329,12 @@ class App extends LitElement {
         this.loading = true;
         this.originalUri = undefined;
         try {
-            const result = await loadThread(this.url, this.viewType);
+            const result = await loadThread(this.url, "tree");
             if (typeof result == "string") {
                 this.error = result;
             } else {
-                this.thread = result.thread;
+                this.threadTree = result.thread;
+                this.thread = applyViewType(this.threadTree, this.viewType);
                 this.originalUri = result.originalUri;
             }
         } catch (e) {
@@ -348,7 +370,7 @@ class App extends LitElement {
                                 >
                                     <pre>
 &lt;iframe
-src=&quot;${location.protocol}//${location.host}/embed.html?url=${this.url}&quot;
+src=&quot;${new URL('embed.html',location.href).href}?url=${this.url}&quot;
 style=&quot;border: none; outline: none; width: 400px; height: 600px&quot;
 &gt;&lt;/iframe&gt;</pre
                                     >
@@ -356,7 +378,7 @@ style=&quot;border: none; outline: none; width: 400px; height: 600px&quot;
                                         class="text-white bg-primary px-4 py-2 mt-2 rounded"
                                         @click=${() =>
                                             this.copyToClipboard(
-                                                `<iframe src="${location.protocol}//${location.host}/embed.html?url=${this.url}" style="border: none; outline: none; width: 400px; height: 600px;"></iframe>`,
+                                                `<iframe src="${new URL('embed.html',location.href).href}?url=${this.url}" style="border: none; outline: none; width: 400px; height: 600px;"></iframe>`,
                                                 "code"
                                             )}
                                     >
@@ -465,7 +487,7 @@ style=&quot;border: none; outline: none; width: 400px; height: 600px&quot;
                         essentially what Skyview does. Without needing a BlueSky account. Here is the
                         <a
                             class="text-primary"
-                            href="/?url=https%3A%2F%2Fbsky.app%2Fprofile%2Fbadlogic.bsky.social%2Fpost%2F3kbt22jdyuw2l"
+                            href="./?url=https%3A%2F%2Fbsky.app%2Fprofile%2Fbadlogic.bsky.social%2Fpost%2F3kbt22jdyuw2l"
                             target="_blank"
                             >same post viewed via Skyview</a
                         >.
@@ -480,7 +502,7 @@ style=&quot;border: none; outline: none; width: 400px; height: 600px&quot;
 
         return html`<main class="flex flex-col justify-between m-auto max-w-[728px] px-4 h-full">
             ${!this.embed || this.loading
-                ? html`<a class="text-2xl flex align-center justify-center text-primary font-bold text-center my-8" href="/"
+                ? html`<a class="text-2xl flex align-center justify-center text-primary font-bold text-center my-8" href="."
                       ><i class="w-[32px] h-[32px] inline-block fill-primary">${unsafeHTML(logoSvg)}</i><span class="ml-2">Skyview</span></a
                   >
                   <span class="text-sm text-center mb-12">Entertained? Consider donating to our <a class="text-primary" target="_blank" href="https://bsky.app/profile/badlogic.bsky.social/post/3lazjayqwfk2q">🇺🇦 charity</a></span>
@@ -492,20 +514,27 @@ style=&quot;border: none; outline: none; width: 400px; height: 600px&quot;
                 <a class="text-primary" href="https://bsky.app/profile/badlogic.bsky.social" target="_blank">Mario Zechner</a><br />
                 Kindly supported by <a class="text-primary" class="https://mediamask.io/">Mediamask</a>, the most amazing template engine for image
                 generation<br />
-                Logo by <a href="marknzeichn.at" class="text-primary">Jan Hax</a><br />
+                Logo by <a href="https://marknzeichn.com/" class="text-primary">Jan Hax</a><br />
                 No data is collected, not even your IP address.<br />
                 <a class="text-primary" href="https://github.com/badlogic/skyview" target="_blank">Source code</a>
             </div>
         </main>`;
     }
 
+    setParams(url: string, viewType: ViewType) {
+        const searchParams = new URLSearchParams();
+        searchParams.set("url", url);
+        searchParams.set("viewtype", viewType);
+        if (this.local)
+            location.hash = "#" + searchParams.toString();
+        else
+            location.searchParams = searchParams;
+    }
+
     viewPosts() {
         if (!this.urlElement) return;
 
-        const newUrl = new URL(location.href);
-        newUrl.searchParams.set("url", this.urlElement.value);
-        newUrl.searchParams.set("viewtype", "tree");
-        location.href = newUrl.href;
+        this.setParams(this.urlElement.value, "tree");
     }
 
     changeView() {
@@ -513,10 +542,7 @@ style=&quot;border: none; outline: none; width: 400px; height: 600px&quot;
         if (!el) return;
         if (!this.url) return;
 
-        const newUrl = new URL(location.href);
-        newUrl.searchParams.set("url", this.url!);
-        newUrl.searchParams.set("viewtype", el.selectedValue);
-        location.href = newUrl.href;
+        this.setParams(this.url!, el.selectedValue);
     }
 
     defaultAvatar = svg`<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="none" data-testid="userAvatarFallback"><circle cx="12" cy="12" r="12" fill="#0070ff"></circle><circle cx="12" cy="9.5" r="3.5" fill="#fff"></circle><path stroke-linecap="round" stroke-linejoin="round" fill="#fff" d="M 12.058 22.784 C 9.422 22.784 7.007 21.836 5.137 20.262 C 5.667 17.988 8.534 16.25 11.99 16.25 C 15.494 16.25 18.391 18.036 18.864 20.357 C 17.01 21.874 14.64 22.784 12.058 22.784 Z"></path></svg>`;
